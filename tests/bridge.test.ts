@@ -6,13 +6,12 @@ import {
 	type NotionApi,
 	type NotionBlock,
 	type NotionRow,
-	STATUS,
 	collectNotionInbox,
 	httpNotion,
 	notionAboutMeSink,
-	parseCategory,
 	snapshotToNotionBlocks,
 } from "../src/bridge/notion";
+import { STATUS, parseCategory } from "../src/bridge/inbox";
 import { renderSnapshot } from "../src/bridge/renderer";
 import { FULL_RESYNC_MS, type Sink, syncSinks } from "../src/bridge/sync";
 import { listMemories, remember, setProfile } from "../src/core/memory";

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>Memory Hub 설정</title>
+<style>
+	body { font: 14px/1.6 system-ui, sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; }
+	label { display: block; margin-top: 16px; } input[type=url], input[type=password], textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 6px; }
+	button { font: inherit; margin-top: 16px; padding: 6px 14px; } small { color: #5f6368; }
+</style>
+<h1>Memory Hub 설정</h1>
+<form id="form">
+	<label>수신 주소 <input type="url" id="endpoint" placeholder="https://mcp.example.dev/ingest/gemini" pattern="https://.*" required></label>
+	<label>토큰 (INGEST_TOKEN) <input type="password" id="token" autocomplete="off" required></label>
+	<label>제외 키워드 <small>한 줄에 하나. 이 단어가 들어간 질문은 보내지 않습니다.</small><textarea id="exclude" rows="6"></textarea></label>
+	<label><input type="checkbox" id="auto"> 하루 한 번 자동으로 수집</label>
+	<button>저장하고 연결 확인</button>
+</form>
+<p id="status" role="status"></p>
+<p><small id="last"></small></p>
+<script src="options.js"></script>
+</html>

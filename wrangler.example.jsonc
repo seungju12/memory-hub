@@ -21,9 +21,9 @@
   // P2: embeddings (bge-m3, 1024 dims) + vector index for semantic search
   "ai": { "binding": "AI" },
   "vectorize": [{ "binding": "VECTORS", "index_name": "memory-hub" }],
-  // P2: embedding backfill (*/30) · P3.5: About Me snapshot sync (*/5), Memory Inbox collection (*/10)
+  // P2: embedding backfill (*/30) · P3.5: About Me snapshot sync (*/5), Notion Memory Inbox (*/10), Gemini prompts (5,15,…)
   // Keep in sync with CRON in src/index.ts. Free plan: 5 cron triggers per account.
-  "triggers": { "crons": ["*/30 * * * *", "*/5 * * * *", "*/10 * * * *"] },
+  "triggers": { "crons": ["*/30 * * * *", "*/5 * * * *", "*/10 * * * *", "5,15,25,35,45,55 * * * *"] },
   "kv_namespaces": [
     // OAuth clients, grants and tokens (hashed / encrypted by workers-oauth-provider)
     { "binding": "OAUTH_KV", "id": "<your-kv-namespace-id>" }
@@ -37,4 +37,6 @@
   //   ALLOWED_GITHUB_USER_ID - numeric id of the only GitHub user allowed (gh api user --jq .id)
   //   MCP_TOKEN              - optional Bearer token for CLI clients (min 16 chars)
   //   NOTION_TOKEN, NOTION_ABOUT_PAGE_ID, NOTION_INBOX_DATA_SOURCE_ID - P3.5 Notion bridge (optional, see clients/pickle.md)
+  //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, GOOGLE_ABOUT_DOC_ID - P3.5 Google Docs bridge (optional, see clients/gemini.md)
+  //   INGEST_TOKEN           - write-only token for extension/ (optional, min 32 chars, see clients/gemini.md)
 }

@@ -4,8 +4,8 @@
 //
 // Workers Free allows 50 subrequests per invocation (D1 calls included), so the page is laid out
 // in few blocks (heading + one paragraph per section) and the inbox is drained a few rows at a time.
-import { CATEGORIES, type Category, MemoryError, remember } from "../core/memory";
 import type { SemanticIndex } from "../search/semantic";
+import { INBOX_BATCH, STATUS, saveInboxEntry } from "./inbox";
 import type { Snapshot } from "./renderer";
 import type { Sink } from "./sync";
 
@@ -166,24 +166,6 @@ export const INBOX = {
 	result: "처리 결과", // rich_text, written by Memory Hub
 } as const;
 
-export const STATUS = { pending: "대기", done: "처리됨", duplicate: "중복", review: "확인 필요", rejected: "거부" } as const;
-
-const CATEGORY_LABELS: Record<string, Category> = {
-	프로필: "profile",
-	선호: "preference",
-	프로젝트: "project",
-	결정: "decision",
-	지식: "knowledge",
-	"할 일": "todo",
-	할일: "todo",
-};
-
-export function parseCategory(label: string | undefined): Category {
-	const l = label?.trim() ?? "";
-	if ((CATEGORIES as readonly string[]).includes(l.toLowerCase())) return l.toLowerCase() as Category;
-	return CATEGORY_LABELS[l] ?? "knowledge";
-}
-
 function textOf(p: NotionProperty | undefined): string {
 	if (!p) return "";
 	if (p.type === "title" || p.type === "rich_text") {
@@ -195,9 +177,6 @@ function textOf(p: NotionProperty | undefined): string {
 
 const selectOf = (p: NotionProperty | undefined) => (p?.type === "select" ? ((p as { select: { name: string } | null }).select?.name ?? "") : "");
 const numberOf = (p: NotionProperty | undefined) => (p?.type === "number" ? (p as { number: number | null }).number : null);
-
-/** Each row costs ~8 subrequests (D1 + embedding + Vectorize + Notion), so drain a few per run. */
-export const INBOX_BATCH = 3;
 
 export interface InboxResult {
 	processed: number;
@@ -225,44 +204,19 @@ export async function collectNotionInbox(
 
 	const result: InboxResult = { processed: 0, created: 0, statuses: {} };
 	for (const row of rows.slice(0, limit)) {
-		const content = textOf(row.properties[INBOX.content]).trim();
-		const imp = numberOf(row.properties[INBOX.importance]);
-		let status: string;
-		let note: string;
-		if (!content) {
-			status = STATUS.rejected;
-			note = "내용이 비어 있음";
-		} else {
-			try {
-				const r = await remember(
-					db,
-					{
-						content,
-						category: parseCategory(selectOf(row.properties[INBOX.category])),
-						importance: imp ? Math.min(5, Math.max(1, Math.round(imp))) : 3,
-						source: "pickle",
-					},
-					sem,
-				);
-				if (r.status === "created") {
-					status = STATUS.done;
-					note = `저장됨 (${r.memory.id}, ${r.memory.category})`;
-					result.created++;
-				} else if (r.status === "duplicate") {
-					status = STATUS.duplicate;
-					note = `이미 있는 기억: ${r.existing.id}`;
-				} else {
-					status = STATUS.review;
-					note = `비슷한 기억이 있어 저장 보류 — 같은 사실이면 그대로 두고, 다른 사실이면 Claude에서 저장: ${r.candidates
-						.map((c) => `${c.id} "${c.content.slice(0, 60)}"`)
-						.join(" / ")}`;
-				}
-			} catch (e) {
-				if (!(e instanceof MemoryError)) throw e; // infra failure: leave the row pending for the next run
-				status = STATUS.rejected;
-				note = `${e.message} — 이 행은 Notion에서 직접 지워 주세요.`;
-			}
-		}
+		const outcome = await saveInboxEntry(
+			db,
+			{
+				content: textOf(row.properties[INBOX.content]),
+				category: selectOf(row.properties[INBOX.category]),
+				importance: numberOf(row.properties[INBOX.importance]),
+				source: "pickle",
+			},
+			sem,
+		);
+		const { status } = outcome;
+		const note = status === STATUS.rejected ? `${outcome.note} — 이 행은 Notion에서 직접 지워 주세요.` : outcome.note;
+		if (status === STATUS.done) result.created++;
 		await api.updatePage(row.id, {
 			[INBOX.status]: { select: { name: status } },
 			[INBOX.result]: { rich_text: richText(note.slice(0, RICH_TEXT_MAX)) },

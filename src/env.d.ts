@@ -16,6 +16,14 @@ interface Env {
 	NOTION_ABOUT_PAGE_ID?: string;
 	/** Data source of the Memory Inbox database (Notion: database ⋯ → Manage data sources → Copy data source ID). */
 	NOTION_INBOX_DATA_SOURCE_ID?: string;
+	/** P3.5 Bridge → Google Docs (Gemini skill). OAuth Desktop client + refresh token (scope drive.file). */
+	GOOGLE_CLIENT_ID?: string;
+	GOOGLE_CLIENT_SECRET?: string;
+	GOOGLE_REFRESH_TOKEN?: string;
+	/** Google Doc created by scripts/google-setup.mjs (drive.file only sees app-created files). */
+	GOOGLE_ABOUT_DOC_ID?: string;
+	/** P3.5: write-only token of the browser extension that sends Gemini prompts (min 32 chars). Unset = disabled. */
+	INGEST_TOKEN?: string;
 	/** OAuth grants, tokens and registered clients (workers-oauth-provider). */
 	OAUTH_KV: KVNamespace;
 	/** Injected by OAuthProvider into the default handler's env (not a real binding). */

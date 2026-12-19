@@ -9,6 +9,7 @@ export default defineConfig({
 			miniflare: {
 				bindings: {
 					MCP_TOKEN: "test-token-0123456789",
+					INGEST_TOKEN: "test-ingest-token-0123456789-0123456789",
 					PUBLIC_BASE_URL: "https://memory-hub.example.workers.dev",
 					GITHUB_CLIENT_ID: "test-gh-client",
 					GITHUB_CLIENT_SECRET: "test-gh-secret",
@@ -19,6 +20,7 @@ export default defineConfig({
 		})),
 	],
 	test: {
+		include: ["tests/**/*.test.ts"], // extension/test runs on Node (npm run test:extension)
 		setupFiles: ["./tests/apply-migrations.ts"],
 	},
 });

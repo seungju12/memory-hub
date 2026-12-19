@@ -4,6 +4,7 @@ import { tokenMatches } from "./auth/bearer";
 import { type AuthProps, handleAuthRoute } from "./auth/github";
 import { runInboxCollection, runSnapshotSync } from "./bridge/sync";
 import { backfillEmbeddings } from "./core/memory";
+import { INGEST_ROUTE, handleIngest, runGeminiActivity } from "./gemini/activity";
 import { SERVER_INFO, buildServer } from "./mcp/server";
 import { cloudflareSemanticIndex } from "./search/semantic";
 
@@ -12,7 +13,8 @@ const MCP_ROUTE = "/mcp";
 export const CRON = {
 	backfill: "*/30 * * * *", // P2: embedding backfill
 	snapshot: "*/5 * * * *", // P3.5: About Me snapshot → Notion / Google Docs (skipped while unchanged)
-	inbox: "*/10 * * * *", // P3.5: Memory Inbox → D1
+	inbox: "*/10 * * * *", // P3.5: Notion Memory Inbox → D1
+	gemini: "5,15,25,35,45,55 * * * *", // P3.5: Gemini prompts → facts → D1 (own run = own subrequest budget)
 } as const;
 
 /** Requests under /mcp with a valid token (OAuth-issued or the static Bearer) land here. */
@@ -33,6 +35,7 @@ function defaultHandler(baseUrl: string) {
 			if (pathname === "/health") {
 				return Response.json({ ok: true, name: SERVER_INFO.name, version: SERVER_INFO.version });
 			}
+			if (pathname === INGEST_ROUTE) return handleIngest(request, env);
 			return (await handleAuthRoute(request, env, baseUrl)) ?? new Response("Not found", { status: 404 });
 		},
 	};
@@ -96,6 +99,8 @@ export default {
 				return runSnapshotSync(env);
 			case CRON.inbox:
 				return runInboxCollection(env, cloudflareSemanticIndex(env));
+			case CRON.gemini:
+				return runGeminiActivity(env, cloudflareSemanticIndex(env));
 			default:
 				console.warn(`[cron] no job for "${controller.cron}"`);
 		}

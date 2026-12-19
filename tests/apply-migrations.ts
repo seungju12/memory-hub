@@ -10,5 +10,7 @@ beforeEach(async () => {
 		env.DB.prepare("DELETE FROM profile"),
 		env.DB.prepare("DELETE FROM audit_log"),
 		env.DB.prepare("DELETE FROM bridge_state"),
+		env.DB.prepare("DELETE FROM gemini_prompts"),
+		env.DB.prepare("DELETE FROM gemini_facts"),
 	]);
 });

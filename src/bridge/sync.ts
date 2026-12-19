@@ -1,5 +1,6 @@
 // Bridge sync (P3.5): render the snapshot once, push it to every configured sink whose copy is stale.
 import type { SemanticIndex } from "../search/semantic";
+import { googleDocSink } from "./google";
 import { collectNotionInbox, httpNotion, notionAboutMeSink } from "./notion";
 import { type Snapshot, loadSnapshotInput, renderSnapshot } from "./renderer";
 
@@ -59,10 +60,20 @@ export async function syncSinks(db: D1Database, sinks: Sink[], now = new Date())
 	return outcomes;
 }
 
+function googleConfig(env: Env) {
+	if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_REFRESH_TOKEN || !env.GOOGLE_ABOUT_DOC_ID) return null;
+	return {
+		creds: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, refreshToken: env.GOOGLE_REFRESH_TOKEN },
+		aboutDocId: env.GOOGLE_ABOUT_DOC_ID,
+	};
+}
+
 /** Sinks whose secrets are set. Unconfigured stores are simply skipped. */
 export function configuredSinks(env: Env): Sink[] {
 	const sinks: Sink[] = [];
 	if (env.NOTION_TOKEN && env.NOTION_ABOUT_PAGE_ID) sinks.push(notionAboutMeSink(httpNotion(env.NOTION_TOKEN), env.NOTION_ABOUT_PAGE_ID));
+	const google = googleConfig(env);
+	if (google) sinks.push(googleDocSink(google.creds, google.aboutDocId));
 	return sinks;
 }
 
