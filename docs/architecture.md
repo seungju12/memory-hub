@@ -386,7 +386,7 @@ memory-hub/                     # GitHub public
 | **P2.5** 초기 데이터 ✅ (2026-11-20, 프로필 8 + 기억 33) | Gemini Takeout → Claude Code 추출 → 검토 → import | 검토된 기억 일괄 저장 완료 |
 | **P3** MCP 클라이언트 ✅ (2026-11-21) | **개인 도메인 전환**, Antigravity 연결, 공통 규칙 배포 | MCP 클라이언트 3곳에서 같은 기억 조회 |
 | **P3.5** Bridge ✅ (2026-12-22) | 공용 renderer → Google Docs(Gemini)·Notion(Pickle) sink, Notion Inbox 수집, Gemini 쓰기 경로 검증 (3.4절) | Gemini·Pickle이 About Me를 읽고, Inbox 기록이 D1에 반영됨 |
-| **P4** 운영 | CI/CD, 백업, audit log, 레이트 리밋 | main 푸시 시 자동 배포 |
+| **P4** 운영 ✅ (2026-12-22) | CI/CD, 백업, audit log, 레이트 리밋 | main 푸시 시 자동 배포 |
 | **P5** 포트폴리오 | ADR 정리, 다이어그램, 데모 영상 → Antigravity에 인계 | 포트폴리오 문서 완성 |
 
 ---
@@ -453,7 +453,7 @@ memory-hub/                     # GitHub public
 - **`wrangler d1 export` 실측 (2026-12-22)**: (1) FTS5 가상 테이블이 있으면 전체 export가 실패 → 테이블을 지정해 데이터만 export하고 스키마는 `migrations/`로 복원. (2) 암호화 전 파일의 1시간짜리 서명 링크를 출력 → 공개 로그에 남으면 유출이므로 출력을 숨김
 - **매번 복원 확인**: 암호화 전에 빈 로컬 D1에 복원해 행 수와 FTS 행 수를 비교. 실패하면 백업 파일을 만들지 않음
 - **audit log**: 기록 자체는 P0부터 있었음. P4에서 변경과 기록을 `db.batch` 한 트랜잭션으로 묶고, 프로필의 이전 값을 추가하고, 조회 도구 `get_history`를 추가
-- **레이트 리밋**: Workers Rate Limiting 바인딩, 토큰 해시당 1분 100회. 토큰 검증 뒤에 세고, 바인딩 장애 시에는 통과시킴(접근 통제가 아니라 폭주 방지가 목적)
+- **레이트 리밋**: Workers Rate Limiting 바인딩, 토큰 해시당 1분 100회. 토큰 검증 뒤에 세고, 바인딩 장애 시에는 통과시킴(접근 통제가 아니라 폭주 방지가 목적). 운영 실측: 집계가 몇 초 늦게 반영되어 몇 초 안에 몰린 160회는 모두 통과했고, 초당 약 8회로 이어진 요청은 약 10초 뒤부터 대부분(약 75%) 429
 - 운영 절차: [operations.md](operations.md)
 
 ---

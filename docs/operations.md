@@ -68,4 +68,4 @@ rm restored.sql                                 # 암호화되지 않은 파일
 
 ## 4. 레이트 리밋
 
-`/mcp`와 `/ingest/gemini`는 토큰당 1분 100회. 넘으면 `429`와 `Retry-After: 60`을 반환하고 로그에 `[rate-limit] 429`를 남긴다. 값은 `wrangler.example.jsonc`의 `ratelimits`에서 바꾼다. Cloudflare 위치별로 세는 근사치이므로 정확한 할당량이 아니라 폭주 방지용이다. 인증 경로의 IP 기준 제한은 엣지 규칙이 맡는다.
+`/mcp`와 `/ingest/gemini`는 토큰당 1분 100회. 넘으면 `429`와 `Retry-After: 60`을 반환하고 로그에 `[rate-limit] 429`를 남긴다. 값은 `wrangler.example.jsonc`의 `ratelimits`에서 바꾼다. Cloudflare 위치별로 세고 몇 초 늦게 반영되는 근사치라서, 짧게 몰린 요청은 100회를 넘어도 통과할 수 있다. 정확한 할당량이 아니라 계속되는 폭주를 막는 용도다. 인증 경로의 IP 기준 제한은 엣지 규칙이 맡는다.
