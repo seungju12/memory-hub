@@ -9,7 +9,41 @@ permissions:
   contents: read
 
 jobs:
+  # Documentation-only changes skip the tests and the deploy. The secrets scan always runs.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # On main, compare with the last successful deploy instead of the previous push:
+      # if a deploy failed, a later documentation push still brings the missing code live.
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base="$PR_BASE"
+          if [ -z "$base" ]; then
+            for id in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&per_page=20" --jq '.[].id'); do
+              if [ "$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --jq '.[0].state')" = success ]; then
+                base=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id" --jq .sha)
+                break
+              fi
+            done
+          fi
+          code=$(scripts/needs-deploy.sh "$base")
+          echo "base=${base:-none} code=$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,10 +68,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # Every push to main that passes the jobs above goes live.
+  # Every push to main that changes more than documentation and passes the jobs above goes live.
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, secrets-scan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
+    needs: [changes, test, secrets-scan]
     runs-on: ubuntu-latest
     environment: production # holds the secrets; only main may use it
     concurrency:

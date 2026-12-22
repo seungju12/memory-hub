@@ -4,6 +4,7 @@
 
 `main` 푸시 → `test`·`secrets-scan` 통과 → D1 마이그레이션 → `wrangler deploy --tag <commit>` → 스모크 테스트 (`.github/workflows/ci.yml`).
 
+- 문서만 바뀐 푸시(`docs/`, `clients/`, `*.md`, `LICENSE`)는 `secrets-scan`만 돌고 테스트와 배포를 건너뛴다. 비교 기준은 마지막으로 **성공한 배포**의 커밋이라서, 코드 배포가 실패한 뒤 문서만 푸시해도 빠진 코드가 배포된다. 코드 변경 없이 다시 배포하려면 빈 커밋을 푸시한다(`git commit --allow-empty`).
 - 스모크 테스트는 `/health`의 `commit`이 방금 푸시한 커밋인지, 토큰 없는 `/mcp`가 401인지 확인한다.
 - 배포 설정은 `wrangler.example.jsonc`의 자리표시자를 채워 만든다(`scripts/render-config.mjs`). **설정을 바꿀 때는 예시 파일을 고쳐야 배포에 반영된다.** 로컬 `wrangler.jsonc`만 고치면 다음 배포에서 사라진다.
 - 마이그레이션이 코드보다 먼저 적용되므로, 실행 중인 이전 버전이 깨지지 않게 작성한다(추가 먼저, 삭제는 다음 배포에서).
