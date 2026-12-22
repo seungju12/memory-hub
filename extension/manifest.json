@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Memory Hub - Gemini 수집",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "내 활동에 남은 내 Gemini 질문을 내 Memory Hub로 보냅니다.",
   "icons": { "128": "icon.png" },
   "permissions": ["storage", "alarms", "notifications"],

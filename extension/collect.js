@@ -32,20 +32,56 @@
 		return false;
 	}
 
+	const visible = (v) => v.isConnected && (v.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true) && v.getAttribute("aria-hidden") !== "true";
+	const openViews = () => [...document.querySelectorAll(VIEW)].filter(visible);
+
+	/** Best effort: a view that stays open is only untidy, since the next one is told apart by its text. */
+	async function closeView(view) {
+		const button = [...view.querySelectorAll("button, [role=button]")].find(isClose);
+		const attempts = [
+			() => button?.click(),
+			() => button && ["mousedown", "mouseup", "click"].forEach((type) => button.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))),
+			() => view.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true })),
+		];
+		for (const attempt of attempts) {
+			attempt();
+			if (await waitFor(() => !visible(view), 2000)) return true;
+		}
+		return false;
+	}
+
 	async function readFull(entry) {
 		const href = entry.control.closest("a[href]")?.getAttribute("href") ?? "";
 		if (href && !/^(#|javascript:)/.test(href)) throw new Error("세부정보가 다른 페이지로 가는 링크로 바뀜");
-		const before = new Set(document.querySelectorAll(VIEW));
+		// A view left over from another prompt may start with the same words: only a new or changed one counts.
+		const before = new Map(openViews().map((v) => [v, v.textContent]));
 		entry.control.click();
-		const view = await waitFor(() => [...document.querySelectorAll(VIEW)].find((v) => !before.has(v) && v.textContent.trim()), 8000);
-		if (!view) throw new Error("세부정보 창이 열리지 않음");
-		const full = await waitFor(() => fullTextFrom(view, entry.text), 5000);
-		const close = [...view.querySelectorAll("button, [role=button]")].find(isClose);
-		diagnosis = `세부정보 창 버튼: ${[...view.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "(이름 없음)").join(", ")}`;
-		if (!close) throw new Error("세부정보 창의 닫기 버튼을 찾지 못함");
-		close.click();
-		if (!(await waitFor(() => !view.isConnected || !view.getClientRects().length, 5000))) throw new Error("세부정보 창이 닫히지 않음");
-		return full;
+		const found = await waitFor(() => {
+			for (const view of openViews()) {
+				const full = before.get(view) !== view.textContent && fullTextFrom(view, entry.text);
+				if (full) return { view, full };
+			}
+			return null;
+		}, 10000);
+		const view = found?.view ?? openViews().at(-1);
+		const closed = view ? await closeView(view) : true;
+		diagnosis = view
+			? `세부정보 창: 전문 ${found ? "찾음" : "못 찾음"}, ${closed ? "닫힘" : "안 닫힘"}, 버튼 ${[...view.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "(이름 없음)").join(", ")}`
+			: "세부정보 창이 열리지 않음";
+		return found?.full ?? null;
+	}
+
+	/** Opens every cut-off prompt, twice if needed. Gives up after 3 failures in a row: the page has changed. */
+	async function readCutOff(entries, report) {
+		for (let round = 0; round < 2; round++) {
+			let failures = 0;
+			for (const [n, e] of entries.filter((x) => !x.full).entries()) {
+				report(`전문 읽는 중… ${n + 1}번째${round ? " (재시도)" : ""}`);
+				e.full = await readFull(e);
+				failures = e.full ? 0 : failures + 1;
+				if (failures === 3) break;
+			}
+		}
 	}
 
 	/**
@@ -63,30 +99,15 @@
 
 		const recent = entries.filter((e) => e.day && e.day >= since);
 		const mine = recent.filter((e) => !e.automated);
-		const items = [];
-		let skipped = 0;
-		let cut = 0;
-		let stop = "";
-		for (const [n, e] of mine.entries()) {
-			let text = excluded(e.text) ? null : e.text;
-			if (text && e.truncated) {
-				report(`전문 읽는 중… ${n + 1}/${mine.length}`);
-				if (!stop) {
-					try {
-						e.full = await readFull(e);
-					} catch (err) {
-						stop = err.message;
-					}
-				}
-				if (!e.full) cut++;
-				text = e.full && !excluded(e.full) ? e.full : null;
-				if (e.full && !text) skipped++;
-			} else if (!text) skipped++;
-			if (text) items.push({ date: e.day, time: e.time, text });
-		}
-		if (stop) problems.push(stop);
+		const wanted = mine.filter((e) => !excluded(e.text));
+		await readCutOff(wanted.filter((e) => e.truncated), report);
+		const cut = wanted.filter((e) => e.truncated && !e.full).length;
 		if (cut) problems.push(`전문을 못 읽은 질문 ${cut}개`);
-		const summary = `${since}부터 내 질문 ${mine.length}개 중 ${items.length}개 준비, 제외 키워드 ${skipped}개, 자동 항목 ${recent.length - mine.length}개 제외.`;
+		const items = wanted
+			.map((e) => ({ date: e.day, time: e.time, text: e.truncated ? e.full : e.text }))
+			.filter((i) => i.text && !excluded(i.text));
+		const skipped = mine.length - items.length - cut;
+		const summary = `${since}부터 내 질문 ${mine.length}개 중 ${items.length}개 준비, 잘림 ${cut}개, 제외 키워드 ${skipped}개, 자동 항목 ${recent.length - mine.length}개 제외.`;
 		return { items, summary, problem: problems.join(", ") };
 	}
 
@@ -115,7 +136,7 @@
 				ol { overflow: auto; margin: 0; padding-left: 28px; } li { margin-bottom: 6px; overflow-wrap: anywhere; }
 				button { font: inherit; padding: 4px 10px; }`,
 		}),
-		el("section", {}, el("strong", { textContent: "Memory Hub" }), el("div", {}, read, " ", send, " ", copy), status, list),
+		el("section", {}, el("strong", { textContent: `Memory Hub ${chrome.runtime.getManifest().version}` }), el("div", {}, read, " ", send, " ", copy), status, list),
 	);
 	const report = (text) => (status.textContent = text);
 	let last = null;

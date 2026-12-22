@@ -16,7 +16,7 @@ const facts = async () => (await db.prepare("SELECT content, status FROM gemini_
 
 /** Finds one fact in every message that mentions "나". */
 const fake: Extractor = async (ms) =>
-	JSON.stringify({ facts: ms.flatMap((m, i) => (m.text.includes("나") ? [{ i, category: "preference", content: `사실: ${m.text}` }] : [])) });
+	JSON.stringify({ results: ms.map((m, i) => ({ i, self: "", facts: m.text.includes("나") ? [{ category: "preference", content: `사실: ${m.text}` }] : [] })) });
 
 describe("POST /ingest/gemini", () => {
 	it("requires its own token; the MCP token does not work here, nor this one at /mcp", async () => {
@@ -95,9 +95,16 @@ describe("processGeminiActivity", () => {
 });
 
 describe("parseFacts", () => {
-	it("drops entries that point nowhere or have an unknown category", () => {
-		const answer = JSON.stringify({ facts: [{ i: 0, category: "project", content: "좋음" }, { i: 9, category: "project", content: "x" }, { i: 0, category: "admin", content: "x" }, { i: 0, category: "todo", content: " " }] });
-		expect(parseFacts(`\`\`\`json\n${answer}\n\`\`\``, 1)).toEqual([{ i: 0, category: "project", content: "좋음" }]);
+	const good = { category: "project", content: "좋음" };
+	const answer = (results: unknown) => `\`\`\`json\n${JSON.stringify({ results })}\n\`\`\``;
+
+	it("drops odd facts and results that point nowhere", () => {
+		const facts = [good, { category: "admin", content: "x" }, { category: "todo", content: " " }];
+		expect(parseFacts(answer([{ i: 0, facts }, { i: 9, facts: [good] }]), 1)).toEqual([{ i: 0, ...good }]);
+	});
+
+	it("refuses answers that skip a message", () => {
+		expect(() => parseFacts(answer([{ i: 0, facts: [] }, { i: 2, facts: [good] }]), 3)).toThrow(/message 2 of 3 was skipped/);
 		expect(() => parseFacts('{"error":1}', 1)).toThrow();
 	});
 });

@@ -94,18 +94,22 @@ export interface Fact {
 	content: string;
 }
 
-/** Throws when the answer is not the agreed JSON; single odd entries are dropped. */
+/**
+ * Throws when the answer is not the agreed JSON or skips a message, so nothing is marked as read
+ * without having been judged. Single odd facts are dropped.
+ */
 export function parseFacts(answer: string, count: number): Fact[] {
-	const parsed = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1)) as { facts?: unknown };
-	if (!Array.isArray(parsed.facts)) throw new Error("extraction: no facts array");
-	return (parsed.facts as Partial<Fact>[]).filter(
-		(f): f is Fact =>
-			Number.isInteger(f?.i) &&
-			f.i! >= 0 &&
-			f.i! < count &&
-			typeof f.content === "string" &&
-			f.content.trim() !== "" &&
-			(CATEGORIES as readonly string[]).includes(f.category ?? ""),
+	const parsed = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1)) as { results?: unknown };
+	if (!Array.isArray(parsed.results)) throw new Error("extraction: no results array");
+	const results = parsed.results as { i?: unknown; facts?: unknown }[];
+	const judged = new Set(results.map((r) => r?.i));
+	for (let i = 0; i < count; i++) if (!judged.has(i)) throw new Error(`extraction: message ${i + 1} of ${count} was skipped`);
+	return results.flatMap((r) =>
+		Number.isInteger(r.i) && (r.i as number) >= 0 && (r.i as number) < count && Array.isArray(r.facts)
+			? (r.facts as Partial<Fact>[])
+					.filter((f) => typeof f?.content === "string" && f.content.trim() !== "" && (CATEGORIES as readonly string[]).includes(f.category ?? ""))
+					.map((f) => ({ i: r.i as number, category: f.category!, content: f.content! }))
+			: [],
 	);
 }
 

@@ -1,7 +1,7 @@
 // Runs the extension against a fake My Activity page (shaped like the real one) and a fake chrome API.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
 
@@ -24,7 +24,7 @@ const LATER = [
 	{ ago: 2, text: "그저께 질문", time: "오후 1:00" },
 ];
 
-async function openPage({ auto = false, later = LATER, closeButton = true, exclude = [] } = {}) {
+async function openPage({ auto = false, later = LATER, dialogs = "normal", exclude = [] } = {}) {
 	const { window: w } = new JSDOM('<body><h1>Gemini 활동</h1><main id="feed"></main></body>', {
 		runScripts: "outside-only",
 		pretendToBeVisual: true,
@@ -37,34 +37,47 @@ async function openPage({ auto = false, later = LATER, closeButton = true, exclu
 		n.append(...kids);
 		return n;
 	};
-	const add = ({ ago, text, time, live }, n) => {
+	let tokens = 0;
+	const add = ({ ago, text, time, live }) => {
 		const suffix = live ? "" : " 항목을 검색함";
 		const card = make("c-wiz");
 		card.setAttribute("data-date", key(ago, ""));
-		card.setAttribute("data-token", `${ago}-${n}`);
+		card.setAttribute("data-token", `token-${++tokens}`);
 		const remove = make("button", { textContent: "X", onclick: () => seen.deletes++ });
 		const details = make("a", { textContent: "세부정보" });
 		details.setAttribute("role", "button");
 		details.onclick = () => {
-			const dialog = make("div", {}, make("button", { textContent: "delete", onclick: () => seen.deletes++ }));
+			if (dialogs === "never") return;
+			const old = dialogs === "reused" && d.querySelector("[role=dialog]");
+			const dialog = old || make("div");
 			dialog.setAttribute("role", "dialog");
-			if (closeButton) dialog.append(make("button", { onclick: () => dialog.remove() }, make("i", { textContent: "close" })));
-			dialog.append(make("h2", { textContent: "항목 세부정보" }), make("div", { textContent: text + suffix }));
-			d.body.append(dialog);
+			const close = make("button", {}, make("i", { textContent: "close" }));
+			close.onclick = () => {
+				if (dialogs === "normal") dialog.remove();
+				if (dialogs === "hidden") dialog.setAttribute("aria-hidden", "true");
+			};
+			dialog.replaceChildren(
+				make("button", { textContent: "delete", onclick: () => seen.deletes++ }),
+				...(dialogs === "no button" ? [] : [close]),
+				make("h2", { textContent: "항목 세부정보" }),
+				make("div", { textContent: text + suffix }),
+			);
+			if (!old) d.body.append(dialog);
 		};
 		const shown = text.length > 60 ? `${text.slice(0, 60)}...` : text;
 		card.append(make("div", {}, make("span", { textContent: "Gemini 앱" }), remove), make("div", { textContent: shown + suffix }), make("div", {}, `${time} • `, details));
 		d.querySelector("#feed").append(card);
 	};
-	FIRST.forEach(add);
+	FIRST.forEach((e) => add(e));
 	let more = later;
 	w.scrollTo = () => {
 		const batch = more;
 		more = [];
-		w.setTimeout(() => batch.forEach(add), 50);
+		w.setTimeout(() => batch.forEach((e) => add(e)), 50);
 	};
 	w.chrome = {
 		runtime: {
+			getManifest: () => ({ version: "test" }),
 			sendMessage: async (m) => {
 				if (m.type === "options") return { since: key(1), exclude, auto };
 				seen.delivered = m;
@@ -84,6 +97,7 @@ async function openPage({ auto = false, later = LATER, closeButton = true, exclu
 	return { w, ui, seen, until, $: (id) => ui.getElementById(id), copied: () => clipboard };
 }
 
+describe("extension", { concurrency: true }, () => {
 test("preview: full texts, no automated entries, nothing sent until asked, nothing deleted", async () => {
 	const p = await openPage({ exclude: ["고객사a"] });
 	p.$("read").click();
@@ -118,10 +132,26 @@ test("daily run: collects and delivers without a click", async () => {
 	p.w.close();
 });
 
+test("full texts survive views that hide late, stay open, are reused or have no close button", async () => {
+	// Two prompts with the same beginning: a leftover view must not answer for the next one.
+	const twin = LONG.replace("지우지 마.", "정리해줘.");
+	const later = [{ ago: 0, text: twin, time: "오후 8:02" }, ...LATER];
+	for (const dialogs of ["hidden", "stays", "reused", "no button"]) {
+		const p = await openPage({ auto: true, dialogs, later });
+		await p.until(() => p.seen.delivered);
+		const sent = p.seen.delivered.items.map((i) => i.text);
+		assert.equal(p.seen.delivered.problem, "", dialogs);
+		assert(sent.includes(LONG) && sent.includes(twin), dialogs);
+		assert.equal(p.seen.deletes, 0);
+		p.w.close();
+	}
+});
+
 test("a cut-off prompt that cannot be opened is reported, never sent shortened", async () => {
-	const p = await openPage({ auto: true, closeButton: false });
+	const p = await openPage({ auto: true, dialogs: "never" });
 	await p.until(() => p.seen.delivered);
-	assert.match(p.seen.delivered.problem, /닫기 버튼을 찾지 못함/);
+	assert.match(p.seen.delivered.problem, /전문을 못 읽은 질문 1개/);
+	assert.equal(p.seen.delivered.items.length, 3);
 	assert(!p.seen.delivered.items.some((i) => i.text.endsWith("...")));
 	assert.equal(p.seen.deletes, 0);
 	p.w.close();
@@ -209,4 +239,5 @@ test("partial reads and server errors notify and do not count as success", async
 test("after days offline it goes back to the last complete run", async () => {
 	const b = background({ lastSuccess: Date.now() - 5 * DAY });
 	assert.equal((await b.send({ type: "options" })).since, key(6));
+});
 });
