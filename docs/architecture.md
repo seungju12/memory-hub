@@ -60,7 +60,7 @@ flowchart LR
 
     subgraph GSink["Google Drive (Gemini용)"]
         GDoc[("About Me<br/>Google Docs")]
-        GInbox[("Memory Inbox<br/>방식 P3.5 결정")]
+        GInbox[("내 활동<br/>Gemini 질문 기록")]
     end
 
     subgraph NSink["Notion (Pickle용)"]
@@ -80,10 +80,10 @@ flowchart LR
     Sync <--> D1
     Sync -->|스냅샷 덮어쓰기| GDoc
     Sync -->|스냅샷 덮어쓰기| NPage
-    GInbox -->|수집| Sync
+    GInbox -->|Chrome 확장이 매일 전송| Sync
     NInbox -->|수집| Sync
     C4 -->|읽기| GDoc
-    C4 -.->|쓰기 (P3.5 검증)| GInbox
+    C4 -->|자동 기록| GInbox
     C5 -->|읽기| NPage
     C5 -->|쓰기| NInbox
 ```
@@ -110,7 +110,7 @@ flowchart LR
 | Claude (claude.ai / 데스크톱 / 모바일) | Settings → Connectors → Custom connector | OAuth 2.1 | 읽기·쓰기 |
 | Claude Code | `claude mcp add --transport http memory-hub <URL>` (user scope) | OAuth 또는 Bearer 헤더 | 읽기·쓰기 |
 | Antigravity | `mcp_config.json`에 `serverUrl` 등록 | OAuth / 헤더 | 읽기·쓰기 |
-| **Gemini 웹/앱** | 전용 Gem 생성 → Google Drive `memory-hub/About Me` 문서를 지식으로 첨부 | Google 계정 | 읽기 (+ Inbox 쓰기 P3.5 검증) |
+| **Gemini 웹/앱** | skill에 Google Drive `memory-hub/About Me` 문서 첨부 (Gem은 2026-11 skill로 전환) | Google 계정 | 읽기 + 쓰기(Chrome 확장이 내 활동의 질문을 수집) |
 | **Pickle** | 앱 Connections에서 Notion 연결 → `About Me` 페이지 참조, `Memory Inbox` 데이터베이스에 기록 | Notion 계정 | 읽기·쓰기(Inbox 경유) |
 
 ### 3.1 저장소 선택 (ADR-0002 요약)
@@ -136,7 +136,7 @@ flowchart LR
 | 저장소 | 항목 | 형식 | 역할 | 쓰는 쪽 |
 |---|---|---|---|---|
 | Google Drive `memory-hub/` | `About Me` | Google Docs | 프로필 + 선호 + 진행 중 프로젝트 + 중요 기억 스냅샷 | Bridge Sync만 |
-| Google Drive | `Memory Inbox` | Google Tasks 목록 또는 Docs (P3.5에서 결정) | Gemini의 쓰기 대기열 | Gemini |
+| Google 내 활동 | Gemini 질문 기록 | Google이 자동 기록, Chrome 확장이 `/ingest/gemini`로 전송 (결정 과정은 P3.5 구현 메모) | Gemini의 쓰기 원본 | Gemini (자동) |
 | Notion | `About Me` | 페이지 | 위와 동일한 스냅샷 | Bridge Sync만 |
 | Notion | `Memory Inbox` | 데이터베이스 (내용, 카테고리, 상태: 대기/처리됨/거부) | Pickle의 쓰기 대기열 | Pickle |
 
@@ -158,6 +158,8 @@ flowchart LR
 | 데이터 일관성 | 유지 | 원본은 D1 하나, 외부 저장소는 파생 보기 + 대기열 |
 
 ### 3.4 Gemini 쓰기 경로 (P3.5 검증 항목)
+
+> **결과 (2026-12-22)**: 아래 1~3은 모두 "일반 대화 전부를 자동으로" 조건을 채우지 못해, Chrome 확장이 Google 내 활동의 질문 원본을 읽는 방식으로 결정했다. 근거는 P3.5 구현 메모와 `clients/gemini.md` 4-4절.
 
 Gemini 웹/앱이 Inbox에 직접 쓰는 방법은 확실하지 않아 아래 순서로 검증한다.
 1. Gemini의 Google Tasks 연동으로 `Memory Inbox` 할 일 목록에 항목 추가 (Tasks API는 개인 계정에서도 사용 가능)
@@ -382,7 +384,7 @@ memory-hub/                     # GitHub public
 | **P2** 검색 고도화 ✅ (2026-11-20 배포) | Vectorize + 임베딩 + 하이브리드 검색, 중복 감지 | 한국어 의미 검색 동작 |
 | **P2.5** 초기 데이터 ✅ (2026-11-20, 프로필 8 + 기억 33) | Gemini Takeout → Claude Code 추출 → 검토 → import | 검토된 기억 일괄 저장 완료 |
 | **P3** MCP 클라이언트 ✅ (2026-11-21) | **개인 도메인 전환**, Antigravity 연결, 공통 규칙 배포 | MCP 클라이언트 3곳에서 같은 기억 조회 |
-| **P3.5** Bridge 🚧 (Notion·Google Docs 완료, Gemini 질문 수집 실검증 남음) | 공용 renderer → Google Docs(Gemini)·Notion(Pickle) sink, Notion Inbox 수집, Gemini 쓰기 경로 검증 (3.4절) | Gemini·Pickle이 About Me를 읽고, Inbox 기록이 D1에 반영됨 |
+| **P3.5** Bridge ✅ (2026-12-22) | 공용 renderer → Google Docs(Gemini)·Notion(Pickle) sink, Notion Inbox 수집, Gemini 쓰기 경로 검증 (3.4절) | Gemini·Pickle이 About Me를 읽고, Inbox 기록이 D1에 반영됨 |
 | **P4** 운영 | CI/CD, 백업, audit log, 레이트 리밋 | main 푸시 시 자동 배포 |
 | **P5** 포트폴리오 | ADR 정리, 다이어그램, 데모 영상 → Antigravity에 인계 | 포트폴리오 문서 완성 |
 
@@ -449,16 +451,18 @@ memory-hub/                     # GitHub public
 ## 12. 결정된 사항 / 열린 질문
 
 ### 결정됨
-- Gemini는 **웹/앱** 기준 (CLI 아님). 커스텀 MCP 앱 메뉴 없음 → **Gem + Google Docs**
+- Gemini는 **웹/앱** 기준 (CLI 아님). 커스텀 MCP 앱은 미국·영어 한정 → 읽기는 **skill + Google Docs**, 쓰기는 **Chrome 확장 + 내 활동** (P3.5)
 - 비 MCP 클라이언트는 저장소 분리: **Gemini → Google Docs(Gem)**, **Pickle → Notion** (원본은 D1 하나, 공용 renderer)
 - Gem 첨부 문서 갱신은 즉시 반영됨 (사용자 확인)
 - 초기 데이터는 **Gemini Takeout** → **Claude Code**로 로컬 추출 → 검토 → import
 - 도메인: P2까지 `workers.dev`, **P3에서 개인 도메인(`.dev`, Cloudflare Registrar)으로 전환 완료**, `workers.dev` 비활성화
 - 리포지토리: **코드만 GitHub public**, 데이터·백업은 비공개
 
-### 열린 질문 (P3.5에서 실제로 확인)
-1. Gemini가 Inbox에 쓸 수 있는 경로 (Google Tasks / Docs 내보내기 / 수동) 중 어떤 것이 동작하는지?
-2. Pickle이 Notion 데이터베이스에 정해진 형식(내용·카테고리·상태)으로 안정적으로 기록하는지?
+### 열린 질문
+1. ~~Gemini가 Inbox에 쓸 수 있는 경로~~ → P3.5에서 결정: Chrome 확장 + 내 활동 (3.4절)
+2. Pickle이 Notion 데이터베이스에 정해진 형식(내용·카테고리·상태)으로 안정적으로 기록하는지? — 수집 경로는 테스트 행으로 확인(2026-11-24), **Pickle이 직접 쓰는 것은 실사용하며 확인**
+3. Gemini 질문의 사실 추출 정확도 — 실제 질문 70개와 지어낸 예문으로 조정(2026-12-22). 운영하며 저장된 `source=gemini` 기억을 보고 계속 조정
+4. 화면 사진만 첨부한 Gemini 질문은 내용을 읽을 수 없음 (확장은 글자만 수집)
 
 ### 참고 자료
 - Pickle: [What is Pickle?](https://www.pickle.com/help/start/what-is-pickle), [Help](https://www.pickle.com/help)
