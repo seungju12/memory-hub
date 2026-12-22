@@ -2,6 +2,7 @@ import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { tokenMatches } from "./auth/bearer";
 import { type AuthProps, handleAuthRoute } from "./auth/github";
+import { rateLimited } from "./auth/rate-limit";
 import { runInboxCollection, runSnapshotSync } from "./bridge/sync";
 import { backfillEmbeddings } from "./core/memory";
 import { INGEST_ROUTE, handleIngest, runGeminiActivity } from "./gemini/activity";
@@ -19,7 +20,9 @@ export const CRON = {
 
 /** Requests under /mcp with a valid token (OAuth-issued or the static Bearer) land here. */
 const mcpApi = {
-	fetch(request: Request, env: Env, ctx: ExecutionContext) {
+	async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+		const limited = await rateLimited(request, env.RATE_LIMITER);
+		if (limited) return limited;
 		const props = (ctx as ExecutionContext & { props?: Partial<AuthProps> }).props;
 		// Stateless: a fresh server per request, so no Durable Object is needed.
 		const handler = createMcpHandler(() => buildServer(env.DB, props?.source, cloudflareSemanticIndex(env)), { route: MCP_ROUTE });
@@ -33,7 +36,8 @@ function defaultHandler(baseUrl: string) {
 		async fetch(request: Request, env: Env) {
 			const { pathname } = new URL(request.url);
 			if (pathname === "/health") {
-				return Response.json({ ok: true, name: SERVER_INFO.name, version: SERVER_INFO.version });
+				// `commit` is the tag set by the deploy workflow, which checks it to know the new version is live.
+				return Response.json({ ok: true, name: SERVER_INFO.name, version: SERVER_INFO.version, commit: env.CF_VERSION_METADATA?.tag || null });
 			}
 			if (pathname === INGEST_ROUTE) return handleIngest(request, env);
 			return (await handleAuthRoute(request, env, baseUrl)) ?? new Response("Not found", { status: 404 });

@@ -24,6 +24,10 @@ interface Env {
 	GOOGLE_ABOUT_DOC_ID?: string;
 	/** P3.5: write-only token of the browser extension that sends Gemini prompts (min 32 chars). Unset = disabled. */
 	INGEST_TOKEN?: string;
+	/** P4: requests per token and minute. Absent in tests and older configs = no limit. */
+	RATE_LIMITER?: RateLimit;
+	/** P4: id and tag of the deployed version, shown by /health. */
+	CF_VERSION_METADATA?: WorkerVersionMetadata;
 	/** OAuth grants, tokens and registered clients (workers-oauth-provider). */
 	OAUTH_KV: KVNamespace;
 	/** Injected by OAuthProvider into the default handler's env (not a real binding). */

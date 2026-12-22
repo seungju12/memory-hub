@@ -73,7 +73,7 @@ describe("MCP protocol", () => {
 		const msg = await body(await rpc("tools/list", {}));
 		const names = msg.result.tools.map((t: { name: string }) => t.name).sort();
 		expect(names).toEqual(
-			["forget", "get_context", "get_profile", "list_memories", "recall", "remember", "set_profile", "update_memory"].sort(),
+			["forget", "get_context", "get_history", "get_profile", "list_memories", "recall", "remember", "set_profile", "update_memory"].sort(),
 		);
 	});
 

@@ -225,6 +225,7 @@ CREATE TABLE sync_state (
 | `forget` | soft delete | `id`, `reason?` |
 | `set_profile` / `get_profile` | 핵심 프로필 key-value 관리 | `key`, `value` |
 | `list_memories` | 최근/카테고리별 목록 | `category?`, `since?` |
+| `get_history` | 변경 이력(audit log) 조회, 지운 기억 포함 (P4) | `memory_id?`, `profile_key?`, `since?`, `limit?` |
 
 ### Resources / Prompts
 - `memory://profile`, `memory://recent`
@@ -331,7 +332,7 @@ flowchart LR
 - **민감 정보 필터**: `remember` 입력에 API 키/카드번호/주민번호 패턴 검사 → 거부
 - **레이트 리밋**: 앱 레벨(토큰당 분당 제한) + 개인 도메인 사용 시 엣지 레이트 리밋 룰
 - **외부 동기화 범위 최소화**: Bridge 스냅샷(Google Docs·Notion)에는 `importance ≥ 4` 또는 `profile`·`preference` 카테고리만 내보냄 (외부 서비스에 복제되는 정보 최소화)
-- **백업**: GitHub Actions 주간 cron으로 D1 export → 암호화 후 **private** 저장소 또는 R2 (public 리포지토리에는 절대 저장하지 않음)
+- **백업**: **private** 저장소의 GitHub Actions 주간 cron으로 D1 export → 복원 확인 → age 암호화 후 그 저장소에 커밋 (public 리포지토리에서는 실행도 저장도 하지 않음)
 
 ### 9.1 Public 리포지토리 정책 (코드만 공개)
 
@@ -445,6 +446,15 @@ memory-hub/                     # GitHub public
 - **Gemini 쓰기 경로 = 브라우저 확장 → `/ingest/gemini` → 사실 추출** (`extension/`, `src/gemini/`): 필수 조건이 "일반 대화 전부, 자동"이라 Gemini 자체 검색(누락 확인됨) 대신 내 활동의 원본 질문을 읽음. 확장은 전용 쓰기 토큰(`INGEST_TOKEN`)만 가짐. Worker는 질문을 `gemini_prompts`에 최대 7일 보관하고, cron 1회에 "질문 10개 추출" 또는 "사실 3개 저장" 중 하나만 처리(서브요청 50개 한도). 추출 실패 시 하나씩 재시도
 - **추출 모델 = `gemma-4-26b`, 생각 끔**: 지어낸 한국어 질문 24개(사실 12, 함정 12)를 5회 반복해 놓침 0, 오탐 0. 생각을 켜면 15회 중 2회가 출력 한도를 다 쓰고 답을 못 냄. 상대 시점("다음 달")은 말한 날짜 기준의 연월로 바꿔 저장. 예문이 적어 실제 대화에서의 정확도는 운영하며 확인
 - **커스텀 MCP 앱**: Gemini 개인 계정에서 공식 지원되지만 미국·영어 한정 → 조건이 풀리면 `mcp.<도메인>/mcp`를 직접 연결하는 것이 최선
+
+### P4 구현 메모 (설계 대비 변경점)
+- **배포**: CI와 같은 워크플로의 `deploy` job이 `test`·`secrets-scan` 뒤에 실행. secret은 `main`만 쓸 수 있는 Environment `production`에 두어 PR 코드가 읽을 수 없음. 실제 설정은 예시 파일의 자리표시자를 채워 생성 → 예시와 운영 설정이 어긋나지 않음. 커밋 SHA를 버전 태그로 넣고 `/health`가 이를 보여 주므로 "새 코드가 실제로 떠 있는지"까지 확인
+- **백업 위치 = private GitHub 저장소** (R2 대신): 결제 수단 등록이 필요 없고, 원본과 다른 회사에 보관됨. 워크플로도 private 저장소에서 실행 → deploy key가 필요 없음
+- **`wrangler d1 export` 실측 (2026-12-22)**: (1) FTS5 가상 테이블이 있으면 전체 export가 실패 → 테이블을 지정해 데이터만 export하고 스키마는 `migrations/`로 복원. (2) 암호화 전 파일의 1시간짜리 서명 링크를 출력 → 공개 로그에 남으면 유출이므로 출력을 숨김
+- **매번 복원 확인**: 암호화 전에 빈 로컬 D1에 복원해 행 수와 FTS 행 수를 비교. 실패하면 백업 파일을 만들지 않음
+- **audit log**: 기록 자체는 P0부터 있었음. P4에서 변경과 기록을 `db.batch` 한 트랜잭션으로 묶고, 프로필의 이전 값을 추가하고, 조회 도구 `get_history`를 추가
+- **레이트 리밋**: Workers Rate Limiting 바인딩, 토큰 해시당 1분 100회. 토큰 검증 뒤에 세고, 바인딩 장애 시에는 통과시킴(접근 통제가 아니라 폭주 방지가 목적)
+- 운영 절차: [operations.md](operations.md)
 
 ---
 

@@ -8,6 +8,7 @@ import {
 	MemoryError,
 	forget,
 	getContext,
+	getHistory,
 	getProfile,
 	listMemories,
 	recall,
@@ -16,7 +17,7 @@ import {
 	updateMemory,
 } from "../core/memory";
 
-export const SERVER_INFO = { name: "memory-hub", version: "0.3.0" };
+export const SERVER_INFO = { name: "memory-hub", version: "0.4.0" };
 
 const INSTRUCTIONS = `Memory Hub is the user's single, shared long-term memory across all of their AI assistants.
 - At the start of a conversation, call get_context (optionally with a topic) before answering.
@@ -192,6 +193,23 @@ export function buildServer(db: D1Database, defaultSource?: string, sem?: Semant
 				await setProfile(db, key, value, source);
 				return { ok: true, key, value };
 			}),
+	);
+
+	server.registerTool(
+		"get_history",
+		{
+			title: "Get change history",
+			description:
+				"Show who changed what and when (audit log), newest first, including forgotten memories. Only use when the user asks about past changes or wants to undo one; use recall for current facts.",
+			inputSchema: z.object({
+				memory_id: z.string().min(1).optional().describe("Only changes of this memory."),
+				profile_key: z.string().min(1).max(64).optional().describe("Only changes of this profile field."),
+				since: z.string().datetime({ offset: true }).optional(),
+				limit: z.number().int().min(1).max(100).optional().describe("Default 20."),
+			}),
+			annotations: { readOnlyHint: true },
+		},
+		async (args) => run(() => getHistory(db, args)),
 	);
 
 	return server;

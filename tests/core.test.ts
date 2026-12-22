@@ -4,6 +4,7 @@ import {
 	MemoryError,
 	forget,
 	getContext,
+	getHistory,
 	getProfile,
 	listMemories,
 	queryTerms,
@@ -109,6 +110,52 @@ describe("profile & context", () => {
 		expect(ctx.important.map((m) => m.content)).toEqual(["핵심 정보"]);
 		expect(ctx.recent.map((m) => m.content)).toEqual(["최근 정보"]);
 		expect(ctx.related.map((m) => m.content)).toEqual(["최근 정보"]);
+	});
+});
+
+describe("history", () => {
+	it("shows every change of a memory, also after it was forgotten", async () => {
+		const r = await remember(db, { content: "부산에 산다", category: "profile", source: "a" });
+		if (r.status !== "created") throw new Error("not created");
+		await updateMemory(db, { id: r.memory.id, content: "서울에 산다", source: "b" });
+		await forget(db, r.memory.id, "이사", "c");
+		await remember(db, { content: "다른 기억", category: "knowledge" });
+
+		const history = await getHistory(db, { memory_id: r.memory.id });
+		expect(history.map((h) => [h.action, h.source])).toEqual([["forget", "c"], ["update", "b"], ["create", "a"]]);
+		expect(history[0]).toMatchObject({ diff: { reason: "이사" }, memory: { content: "서울에 산다", forgotten: true } });
+		expect(history[1]!.diff).toMatchObject({ before: { content: "부산에 산다" }, after: { content: "서울에 산다" } });
+	});
+
+	it("keeps the previous value of a profile field", async () => {
+		await setProfile(db, "location", "부산");
+		await setProfile(db, "location", "서울");
+		await setProfile(db, "location", null);
+		await setProfile(db, "job", "개발자");
+		const history = await getHistory(db, { profile_key: "location" });
+		expect(history.map((h) => h.diff)).toEqual([
+			{ key: "location", before: "서울" },
+			{ key: "location", before: "부산", value: "서울" },
+			{ key: "location", before: null, value: "부산" },
+		]);
+	});
+
+	it("filters by time in any offset and limits, newest first", async () => {
+		await setProfile(db, "a", "1");
+		await setProfile(db, "b", "2");
+		expect(await getHistory(db, { limit: 1 })).toMatchObject([{ diff: { key: "b" } }]);
+		expect(await getHistory(db, { since: "2000-01-01T09:00:00+09:00" })).toHaveLength(2);
+		expect(await getHistory(db, { since: "2999-01-01T00:00:00Z" })).toEqual([]);
+	});
+
+	it("does not change anything when the audit entry cannot be written", async () => {
+		await db.prepare("CREATE TRIGGER audit_down BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit down'); END").run();
+		try {
+			await expect(remember(db, { content: "기록 없는 저장", category: "knowledge" })).rejects.toThrow(/audit down/);
+		} finally {
+			await db.prepare("DROP TRIGGER audit_down").run();
+		}
+		expect(await listMemories(db)).toEqual([]);
 	});
 });
 

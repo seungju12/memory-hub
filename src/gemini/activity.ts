@@ -2,6 +2,7 @@
 // reads the user's prompts from Google My Activity and posts them here; a cron job then has a model
 // pick out the facts and saves them like any other inbox entry.
 import { tokenMatches } from "../auth/bearer";
+import { rateLimited } from "../auth/rate-limit";
 import { INBOX_BATCH, STATUS, saveInboxEntry } from "../bridge/inbox";
 import { sha256Hex } from "../bridge/renderer";
 import { CATEGORIES } from "../core/memory";
@@ -36,12 +37,14 @@ function parseItems(body: unknown): Item[] | null {
 }
 
 /** POST with its own write-only token: a leaked extension token cannot read any memory. */
-export async function handleIngest(request: Request, env: Pick<Env, "DB" | "INGEST_TOKEN">, now = new Date()): Promise<Response> {
+export async function handleIngest(request: Request, env: Pick<Env, "DB" | "INGEST_TOKEN" | "RATE_LIMITER">, now = new Date()): Promise<Response> {
 	if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
 	const token = /^Bearer (.+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
 	if (!env.INGEST_TOKEN || env.INGEST_TOKEN.length < 32 || !token || !(await tokenMatches(token, env.INGEST_TOKEN))) {
 		return Response.json({ error: "unauthorized" }, { status: 401 });
 	}
+	const limited = await rateLimited(request, env.RATE_LIMITER);
+	if (limited) return limited;
 	const raw = await request.text();
 	if (raw.length > MAX_BODY) return Response.json({ error: "too large" }, { status: 413 });
 	let items: Item[] | null = null;

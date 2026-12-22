@@ -1,4 +1,4 @@
-name: CI
+name: CI/CD
 
 on:
   push:
@@ -33,3 +33,39 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Every push to main that passes the jobs above goes live.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, secrets-scan]
+    runs-on: ubuntu-latest
+    environment: production # holds the secrets; only main may use it
+    concurrency:
+      group: production
+      cancel-in-progress: false # never stop between migration and deploy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The public log must not show these values: they are secrets, so GitHub masks them.
+      - run: node scripts/render-config.mjs
+        env:
+          MCP_DOMAIN: ${{ secrets.MCP_DOMAIN }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          KV_NAMESPACE_ID: ${{ secrets.KV_NAMESPACE_ID }}
+      # Before the code, so migrations must keep the running version working (add first, remove later).
+      - run: npm run db:migrate:remote
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - run: npx wrangler deploy --tag "$GITHUB_SHA"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - run: node scripts/smoke-test.mjs
+        env:
+          MCP_DOMAIN: ${{ secrets.MCP_DOMAIN }}
+          COMMIT: ${{ github.sha }}

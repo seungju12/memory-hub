@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:extension": "node --test extension/test/extension-check.test.mjs",
     "typecheck": "tsc --noEmit",
-    "cf-typegen": "wrangler types",
+    "cf-typegen": "wrangler types --config=wrangler.example.jsonc",
+    "audit:log": "node scripts/audit-log.mjs",
     "db:migrate:local": "wrangler d1 migrations apply memory-hub --local",
     "db:migrate:remote": "wrangler d1 migrations apply memory-hub --remote"
   },
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.8.5",
+    "age-encryption": "^0.4.0",
     "jsdom": "^31.3.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",

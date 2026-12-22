@@ -94,11 +94,11 @@ function validateContent(content: string): string {
 
 const normalizeForDedupe = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
-async function audit(db: D1Database, memoryId: string | null, action: string, source: string, diff: unknown) {
-	await db
+/** Statement only: callers run it in one db.batch (a transaction) with the change, so neither exists without the other. */
+function audit(db: D1Database, memoryId: string | null, action: string, source: string, diff: unknown): D1PreparedStatement {
+	return db
 		.prepare("INSERT INTO audit_log (memory_id, action, source, diff, at) VALUES (?, ?, ?, ?, ?)")
-		.bind(memoryId, action, source, JSON.stringify(diff), new Date().toISOString())
-		.run();
+		.bind(memoryId, action, source, JSON.stringify(diff), new Date().toISOString());
 }
 
 export async function getMemory(db: D1Database, id: string): Promise<Memory | null> {
@@ -183,13 +183,14 @@ export async function remember(db: D1Database, input: RememberInput, sem?: Sem):
 		created_at: now,
 		updated_at: now,
 	};
-	await db
-		.prepare(
-			"INSERT INTO memories (id, content, category, tags, source, importance, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-		)
-		.bind(memory.id, content, memory.category, JSON.stringify(tags), source, importance, now, now)
-		.run();
-	await audit(db, memory.id, "create", source, { content, category: memory.category, tags, importance });
+	await db.batch([
+		db
+			.prepare(
+				"INSERT INTO memories (id, content, category, tags, source, importance, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			)
+			.bind(memory.id, content, memory.category, JSON.stringify(tags), source, importance, now, now),
+		audit(db, memory.id, "create", source, { content, category: memory.category, tags, importance }),
+	]);
 	if (vector) await indexMemory(db, sem, memory, vector);
 	else if (sem) await indexMemory(db, sem, memory);
 	return { status: "created", memory };
@@ -217,17 +218,18 @@ export async function updateMemory(db: D1Database, input: UpdateInput, sem?: Sem
 	};
 	const reembed =
 		next.content !== current.content || next.category !== current.category || next.tags.join("\0") !== current.tags.join("\0");
-	await db
-		.prepare(
-			`UPDATE memories SET content = ?, category = ?, tags = ?, importance = ?, updated_at = ?${reembed ? ", embedded_at = NULL" : ""} WHERE id = ?`,
-		)
-		.bind(next.content, next.category, JSON.stringify(next.tags), next.importance, next.updated_at, next.id)
-		.run();
 	const source = input.source?.trim() || "unknown";
-	await audit(db, next.id, "update", source, {
-		before: { content: current.content, category: current.category, tags: current.tags, importance: current.importance },
-		after: { content: next.content, category: next.category, tags: next.tags, importance: next.importance },
-	});
+	await db.batch([
+		db
+			.prepare(
+				`UPDATE memories SET content = ?, category = ?, tags = ?, importance = ?, updated_at = ?${reembed ? ", embedded_at = NULL" : ""} WHERE id = ?`,
+			)
+			.bind(next.content, next.category, JSON.stringify(next.tags), next.importance, next.updated_at, next.id),
+		audit(db, next.id, "update", source, {
+			before: { content: current.content, category: current.category, tags: current.tags, importance: current.importance },
+			after: { content: next.content, category: next.category, tags: next.tags, importance: next.importance },
+		}),
+	]);
 	if (reembed) await indexMemory(db, sem, next);
 	return next;
 }
@@ -236,8 +238,10 @@ export async function forget(db: D1Database, id: string, reason?: string, source
 	const current = await getMemory(db, id);
 	if (!current) throw new MemoryError(`memory not found: ${id}`);
 	const now = new Date().toISOString();
-	await db.prepare("UPDATE memories SET deleted_at = ?, updated_at = ? WHERE id = ?").bind(now, now, id).run();
-	await audit(db, id, "forget", source, { reason: reason ?? null });
+	await db.batch([
+		db.prepare("UPDATE memories SET deleted_at = ?, updated_at = ? WHERE id = ?").bind(now, now, id),
+		audit(db, id, "forget", source, { reason: reason ?? null }),
+	]);
 	if (sem) {
 		// Recall also filters deleted rows, so a failed delete here is harmless.
 		await sem.remove([id]).catch((e) => warn("vector delete", e));
@@ -394,19 +398,71 @@ export async function getProfile(db: D1Database): Promise<Record<string, string>
 export async function setProfile(db: D1Database, key: string, value: string | null, source = "unknown") {
 	const k = key.trim().toLowerCase();
 	if (!/^[a-z0-9_]{1,64}$/.test(k)) throw new MemoryError("profile key must be snake_case (a-z, 0-9, _), max 64 chars");
-	if (value === null) {
-		await db.prepare("DELETE FROM profile WHERE key = ?").bind(k).run();
-		await audit(db, null, "profile_delete", source, { key: k });
+	const v = value === null ? null : validateContent(value);
+	const before = (await db.prepare("SELECT value FROM profile WHERE key = ?").bind(k).first<string>("value")) ?? null;
+	if (v === null) {
+		await db.batch([db.prepare("DELETE FROM profile WHERE key = ?").bind(k), audit(db, null, "profile_delete", source, { key: k, before })]);
 		return;
 	}
-	const v = validateContent(value);
-	await db
+	await db.batch([
+		db
+			.prepare(
+				"INSERT INTO profile (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+			)
+			.bind(k, v, new Date().toISOString()),
+		audit(db, null, "profile_set", source, { key: k, before, value: v }),
+	]);
+}
+
+// ---------- history (audit log) ----------
+
+export interface HistoryInput {
+	memory_id?: string;
+	profile_key?: string;
+	since?: string;
+	limit?: number;
+}
+
+export interface HistoryEntry {
+	at: string;
+	action: string;
+	source: string;
+	memory_id: string | null;
+	diff: unknown;
+	/** The memory as it is now (also when forgotten); absent for profile changes. */
+	memory?: { content: string; forgotten: boolean };
+}
+
+/** Changes, newest first. Forgotten memories are included: seeing what was removed is the point of the log. */
+export async function getHistory(db: D1Database, input: HistoryInput = {}): Promise<HistoryEntry[]> {
+	const where: string[] = [];
+	const binds: unknown[] = [];
+	if (input.memory_id) {
+		where.push("a.memory_id = ?");
+		binds.push(input.memory_id);
+	}
+	if (input.profile_key) {
+		where.push("a.action IN ('profile_set', 'profile_delete') AND json_extract(a.diff, '$.key') = ?");
+		binds.push(input.profile_key.trim().toLowerCase());
+	}
+	if (input.since) {
+		where.push("a.at >= ?");
+		binds.push(new Date(input.since).toISOString()); // stored in UTC and compared as text
+	}
+	binds.push(Math.min(Math.max(input.limit ?? 20, 1), 100));
+	const { results } = await db
 		.prepare(
-			"INSERT INTO profile (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+			`SELECT a.at, a.action, a.source, a.memory_id, a.diff, m.content, m.deleted_at
+			 FROM audit_log a LEFT JOIN memories m ON m.id = a.memory_id
+			 ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY a.id DESC LIMIT ?`,
 		)
-		.bind(k, v, new Date().toISOString())
-		.run();
-	await audit(db, null, "profile_set", source, { key: k, value: v });
+		.bind(...binds)
+		.all<{ at: string; action: string; source: string; memory_id: string | null; diff: string | null; content: string | null; deleted_at: string | null }>();
+	return results.map(({ content, deleted_at, diff, ...r }) => ({
+		...r,
+		diff: diff === null ? null : (JSON.parse(diff) as unknown),
+		...(content !== null ? { memory: { content, forgotten: deleted_at !== null } } : {}),
+	}));
 }
 
 // ---------- context ----------
