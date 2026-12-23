@@ -18,7 +18,7 @@ Antigravity → **Agent 패널 ⋯ → MCP Servers → Manage MCP Servers → Vi
 
 - 원격(Streamable HTTP) 서버는 `url` 키를 쓴다 (예전 키 `serverUrl`도 허용). `headers`로 Bearer 토큰 전달 가능.
 - Bearer 토큰 방식이라 `source`가 자동 기록되지 않는다 → 아래 규칙에서 `source="antigravity"`를 지정한다.
-- 저장 후 MCP Servers 화면에서 **Refresh** → 도구 8개가 보이면 연결 완료.
+- 저장 후 MCP Servers 화면에서 **Refresh** → 도구 9개가 보이면 연결 완료.
 
 ## 규칙
 

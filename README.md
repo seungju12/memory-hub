@@ -5,7 +5,7 @@
 - 설계 문서: [docs/architecture.md](docs/architecture.md)
 - 구축 기록(구현 메모·실측값·버린 안): [docs/build-log.md](docs/build-log.md)
 - 운영 가이드(배포·백업·복구): [docs/operations.md](docs/operations.md)
-- 현재 단계: **P4** — `main` 푸시 시 자동 배포, 암호화 주간 백업, 변경 이력 조회, 토큰별 레이트 리밋 / Gemini·Pickle 연동 / 개인 도메인 + 엣지 WAF·레이트 리밋, Claude·Claude Code·Antigravity 연결 / 하이브리드 검색(Workers AI `bge-m3` 의미 검색 + 한국어 trigram 키워드, RRF 병합), 의미 기반 중복 감지, OAuth 2.1 + GitHub 로그인, 9개 MCP 도구
+- 현재 상태: **개발 완료, 운영 중** (2026-12-23) — `main` 푸시 시 자동 배포, 암호화 주간 백업, 변경 이력 조회, 토큰별 레이트 리밋 / Gemini·Pickle 연동 / 개인 도메인 + 엣지 WAF·레이트 리밋, Claude·Claude Code·Antigravity 연결 / 하이브리드 검색(Workers AI `bge-m3` 의미 검색 + 한국어 trigram 키워드, RRF 병합), 의미 기반 중복 감지, OAuth 2.1 + GitHub 로그인, 9개 MCP 도구
 
 ## MCP 도구
 
